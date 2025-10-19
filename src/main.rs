@@ -10,8 +10,6 @@ use embassy_executor::Spawner;
 use embassy_stm32::gpio::{Level, Output, Speed};
 use embassy_stm32::spi::{BitOrder, Spi};
 use embassy_stm32::time::Hertz;
-use heapless::arc_pool;
-use heapless::pool::arc::{Arc, ArcPool};
 use {defmt_rtt as _, panic_probe as _};
 use embedded_sdmmc::{Directory, Mode, SdCard, TimeSource, Timestamp, Volume, VolumeIdx, VolumeManager};
 use embassy_time::{Delay, Instant};
@@ -44,25 +42,6 @@ async fn main(_spawner: Spawner) -> ! {
     defmt::info!("Hello World, dude!");
 
     let mut config = embassy_stm32::Config::default();
-    // {
-    //     use embassy_stm32::rcc::*;
-    //     config.rcc.hse = Some(Hse {
-    //         freq: Hertz(8_000_000),
-    //         mode: HseMode::Oscillator,
-    //     });
-    //     config.rcc.pll_src = PllSource::HSE;
-    //     config.rcc.pll = Some(Pll {
-    //         prediv: PllPreDiv::DIV4,
-    //         mul: PllMul::MUL168,
-    //         divp: Some(PllPDiv::DIV2), // 8mhz / 4 * 168 / 2 = 168Mhz.
-    //         divq: Some(PllQDiv::DIV7), // 8mhz / 4 * 168 / 7 = 48Mhz.
-    //         divr: None,
-    //     });
-    //     config.rcc.ahb_pre = AHBPrescaler::DIV1;
-    //     config.rcc.apb1_pre = APBPrescaler::DIV4;
-    //     config.rcc.apb2_pre = APBPrescaler::DIV2;
-    //     config.rcc.sys = Sysclk::PLL1_P;
-    // }
     let p = embassy_stm32::init(config);
 
 
@@ -74,31 +53,25 @@ async fn main(_spawner: Spawner) -> ! {
     let sck = p.PB13;
     let mosi = p.PB15;
     let miso = p.PB14;
+    let dma_tx = p.DMA1_CH4;
+    let dma_rx = p.DMA1_CH3;
 
-    let mut spi = Spi::new_blocking(p.SPI2, sck, mosi, miso,  spi_config);
-
-
-
-    // let mut buf: [u8; 1] = [0x55];
-    // spi.blocking_transfer_in_place(&mut buf).unwrap();
-    // info!("SPI loopback returned: {:x}", buf[0]);
-
-    let mut buffer:[u8; 4] = [0xFF; 4];
-    spi.blocking_transfer_in_place(&mut buffer).unwrap();
-    defmt::info!("CMD8 response bytes: {=[u8]:x}", buffer);
+    let mut spi = Spi::new(p.SPI2, 
+        sck, 
+        mosi, 
+        miso,
+        dma_tx, 
+        dma_rx, 
+        spi_config
+    );
 
     let spi_cs = Output::new(p.PA3, Level::High, Speed::Low);
     let spi_dev = ExclusiveDevice::new(spi, spi_cs, Delay).unwrap();
     let sd_card = SdCard::new(spi_dev, Delay);
-    
-   
-
-    // sd_card.;
-
 
     info!("Init SD card controller and retrieve card size...");
     let sd_size = sd_card.num_bytes();
-    // info!("SD Card Size: {}\n", sd_size);
+
     match(sd_size) {
         Ok(size) => {
             info!("SD Card Size: {}", size);
@@ -108,7 +81,7 @@ async fn main(_spawner: Spawner) -> ! {
         }
     }
 
-    let mut volume_mgr = VolumeManager::new(sd_card, DummyTimesource::default());
+    let volume_mgr = VolumeManager::new(sd_card, DummyTimesource::default());
     let volume = volume_mgr.open_volume(VolumeIdx(0)).unwrap();
 
     let root_dir = volume.open_root_dir().unwrap();
@@ -126,7 +99,6 @@ async fn main(_spawner: Spawner) -> ! {
 
         }
         let f = root_dir.open_file_in_dir(FILE_TO_CREATE, Mode::ReadWriteCreate).unwrap();
-        let mut i = 0;
         let mut start_timestamp: u32 = Instant::now().as_micros() as u32;
         // info!("Begin: {}",start_timestamp);
         f.write(&[0u8; 65536]).unwrap();

@@ -33,7 +33,7 @@ micromath = "2.0.0"
 usbd-hid = "0.8.1"
 static_cell = "2"
 chrono = { version = "^0.4", default-features = false}
-embedded-sdmmc = {version="*", features=["log"]}
+embedded-sdmmc-async = {path = "../embedded-sdmmc-rs-async-attempt"}
 
 [profile.release]
 debug = true
